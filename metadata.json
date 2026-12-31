@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Glyph",
+  "description": "Orbiting 3D ASCII world map generator with custom multilingual text inside every country, live editing, and high-resolution image export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
