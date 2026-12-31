@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, Film, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, Download, Film, MapPin, Search, X } from 'lucide-react';
 import { buildPlainTextMap, renderAsciiMap, type CameraState } from '../engine/renderer';
 import type { WorldDataset } from '../engine/worldData';
 import type { ExportOptions, RenderSettings, ThemePalette } from '../types';
@@ -13,6 +13,7 @@ interface ExportModalProps {
   theme: ThemePalette;
   settings: RenderSettings;
   presetLabel: string;
+  selectedCountryId?: string | null;
   getWordForCountryId: (id: string) => string;
 }
 
@@ -41,6 +42,7 @@ export function ExportModal({
   theme,
   settings,
   presetLabel,
+  selectedCountryId,
   getWordForCountryId,
 }: ExportModalProps) {
   const [options, setOptions] = useState<ExportOptions>({
@@ -52,6 +54,10 @@ export function ExportModal({
     captionSubtitle: 'Across 177 countries in their own languages',
     aspect: settings.projection === 'flat' ? 'landscape' : 'square',
   });
+  const [startCountryId, setStartCountryId] = useState<string>(selectedCountryId ?? '');
+  const [videoDurationSec, setVideoDurationSec] = useState<6 | 8 | 12>(8);
+  const [countrySearch, setCountrySearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [recordProgress, setRecordProgress] = useState(0);
   const [copiedText, setCopiedText] = useState(false);
@@ -65,10 +71,37 @@ export function ExportModal({
         captionTitle: presetLabel,
         aspect: settings.projection === 'flat' ? 'landscape' : prev.aspect,
       }));
+      setStartCountryId(selectedCountryId ?? '');
+      setCountrySearch('');
+      setPickerOpen(false);
       setStatusMessage(null);
       setRecordProgress(0);
     }
-  }, [isOpen, presetLabel, settings.projection]);
+  }, [isOpen, presetLabel, settings.projection, selectedCountryId]);
+
+  const startCountryInfo = useMemo(() => {
+    if (!startCountryId) return null;
+    for (let i = 0; i < dataset.countriesByIndex.length; i++) {
+      if (dataset.countriesByIndex[i].id === startCountryId) {
+        return { country: dataset.countriesByIndex[i], index: i + 1 };
+      }
+    }
+    return null;
+  }, [startCountryId, dataset.countriesByIndex]);
+
+  const matchingStartCountries = useMemo(() => {
+    const q = countrySearch.trim().toLowerCase();
+    const list = dataset.countries.filter((c) => {
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.nativeName.toLowerCase().includes(q) ||
+        c.language.toLowerCase().includes(q) ||
+        c.alpha2.toLowerCase().includes(q)
+      );
+    });
+    return q ? list.slice(0, 24) : list.slice(0, 40);
+  }, [dataset.countries, countrySearch]);
 
   const [textOutput, setTextOutput] = useState('');
   useEffect(() => {
@@ -97,7 +130,31 @@ export function ExportModal({
     canvas.style.width = `${pw}px`;
     canvas.style.height = `${ph}px`;
 
-    const cam: CameraState = globeRef.current?.getCamera() ?? { yaw: 18, pitch: 22, zoom: 1 };
+    const isVideoWithStart = options.format === 'webm' && startCountryInfo !== null;
+    const baseCam: CameraState = globeRef.current?.getCamera() ?? { yaw: 18, pitch: 22, zoom: 1 };
+    const cam: CameraState = isVideoWithStart
+      ? {
+          yaw: startCountryInfo.country.centroid[0],
+          pitch: Math.max(-55, Math.min(55, startCountryInfo.country.centroid[1])),
+          zoom: Math.max(1, baseCam.zoom),
+        }
+      : baseCam;
+    const showPopups = (settings.displayMode || 'both') !== 'country';
+    const previewPopups =
+      !showPopups
+        ? []
+        : isVideoWithStart
+          ? [
+              {
+                countryIndex: startCountryInfo.index,
+                slot: 0 as const,
+                opacity: 1,
+                scale: 1,
+                isPinned: true,
+              },
+            ]
+          : globeRef.current?.getActivePopups() || [];
+
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     renderAsciiMap(
       ctx,
@@ -109,10 +166,10 @@ export function ExportModal({
       cam,
       getWordForCountryId,
       0,
-      0,
+      isVideoWithStart ? startCountryInfo.index : 0,
       {
         transparentBg: options.transparentBg,
-        activePopups: globeRef.current?.getActivePopups() || [],
+        activePopups: previewPopups,
         caption: options.includeCaption
           ? { title: options.captionTitle, subtitle: options.captionSubtitle }
           : undefined,
@@ -127,6 +184,7 @@ export function ExportModal({
     options.captionTitle,
     options.captionSubtitle,
     options.format,
+    startCountryInfo,
     dataset,
     theme,
     settings,
@@ -175,13 +233,21 @@ export function ExportModal({
         const blob = await handle.recordOrbitWebm(
           videoW,
           videoH,
-          6000,
+          videoDurationSec * 1000,
           { ...renderOpts, transparentBg: false },
           (p) => setRecordProgress(p),
+          startCountryId || null,
         );
         if (blob) {
-          triggerDownload(blob, `${slug}-orbit.webm`);
-          setStatusMessage('360° orbit video saved.');
+          const startSlug = startCountryInfo
+            ? `-${startCountryInfo.country.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+            : '';
+          triggerDownload(blob, `${slug}${startSlug}-orbit.webm`);
+          setStatusMessage(
+            startCountryInfo
+              ? `Orbit video saved starting from ${startCountryInfo.country.name}.`
+              : '360° orbit video saved.',
+          );
         } else {
           setStatusMessage('Video recording is not supported in this browser. Try PNG or SVG.');
         }
@@ -260,7 +326,9 @@ export function ExportModal({
                 ? `${outputWidth} × ${outputHeight} px · PNG`
                 : options.format === 'svg'
                   ? `${dim.w} × ${dim.h} · Scalable Vector`
-                  : '6s seamless 360° orbit · WebM'}
+                  : startCountryInfo
+                    ? `${videoDurationSec}s orbit · Starts at ${startCountryInfo.country.name} · WebM`
+                    : `${videoDurationSec}s seamless 360° orbit · WebM`}
             </p>
           </div>
 
@@ -333,6 +401,138 @@ export function ExportModal({
                       {sc}×
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Video start country & duration (Orbit Video only) */}
+            {options.format === 'webm' && (
+              <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#080B12]/70 p-3">
+                <div className="relative">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[#F2EFE9]">Start country</label>
+                    {startCountryInfo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStartCountryId('');
+                          setCountrySearch('');
+                          setPickerOpen(false);
+                        }}
+                        className="text-[11px] text-[#8B95A7] hover:text-[#F2EFE9]"
+                      >
+                        Use current view
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen((o) => !o)}
+                    className="mt-1.5 flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0D121B] px-3 py-2 text-left text-xs text-[#F5EFE2] transition-colors hover:border-[#E8B85C]/50 focus-visible:outline-2 focus-visible:outline-[#E8B85C]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#E8B85C]" />
+                      <span className="truncate">
+                        {startCountryInfo
+                          ? `${startCountryInfo.country.name} · ${startCountryInfo.country.language}`
+                          : 'Current camera view'}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-[#8B95A7]">
+                      {startCountryInfo ? startCountryInfo.country.alpha2 : 'Pick'}
+                    </span>
+                  </button>
+
+                  {pickerOpen && (
+                    <div className="mt-1.5 rounded-lg border border-white/12 bg-[#0A0F18] p-2 shadow-xl">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#6B768A]" />
+                        <input
+                          type="text"
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          placeholder="Search country (e.g. Thailand, Japan)..."
+                          autoFocus
+                          className="w-full rounded-md border border-white/10 bg-[#06090F] py-1.5 pr-7 pl-8 text-xs text-[#F5EFE2] placeholder-[#657084] focus:border-[#E8B85C] focus:outline-none"
+                        />
+                        {countrySearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCountrySearch('')}
+                            className="absolute top-1/2 right-2 -translate-y-1/2 text-[#6B768A] hover:text-[#F2EFE9]"
+                            aria-label="Clear country search"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="thin-scroll mt-1.5 max-h-40 overflow-y-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStartCountryId('');
+                            setPickerOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                            !startCountryId
+                              ? 'bg-[#E8B85C]/15 text-[#F5EFE2]'
+                              : 'text-[#9BA5B7] hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span>Current camera view</span>
+                        </button>
+                        {matchingStartCountries.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setStartCountryId(c.id);
+                              setPickerOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                              startCountryId === c.id
+                                ? 'bg-[#E8B85C]/15 text-[#F5EFE2]'
+                                : 'text-[#C8CEDA] hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <span className="truncate">{c.name}</span>
+                            <span className="shrink-0 text-[10px] text-[#7E899D]">
+                              {c.language} · {c.alpha2}
+                            </span>
+                          </button>
+                        ))}
+                        {matchingStartCountries.length === 0 && (
+                          <p className="py-3 text-center text-[11px] text-[#7E899D]">
+                            No countries match.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#7E899D]">
+                    Opens on this country, then orbits 360° around the globe showing other languages.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-medium text-[#C8CEDA]">Video duration</label>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg bg-[#0D121B] p-1">
+                    {([6, 8, 12] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setVideoDurationSec(sec)}
+                        className={`rounded-md py-1 font-mono text-xs transition-colors ${
+                          videoDurationSec === sec
+                            ? 'bg-[#172030] text-[#F5EFE2]'
+                            : 'text-[#8B95A7] hover:text-[#F2EFE9]'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

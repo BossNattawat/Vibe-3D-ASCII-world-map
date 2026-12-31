@@ -40,6 +40,7 @@ export interface GlobeCanvasHandle {
     durationMs: number,
     options: RenderOptions | undefined,
     onProgress: (ratio: number) => void,
+    startCountryId?: string | null,
   ) => Promise<Blob | null>;
 }
 
@@ -158,6 +159,7 @@ function stepPopupSlots(
   isFlat: boolean,
   getWordForCountryId: (id: string) => string,
   pinnedIndex: number,
+  holdRange: [number, number] = [3.4, 4.9],
 ) {
   // Handle manual selection pinned cleanly in Slot 0
   const hero = slots[0];
@@ -180,7 +182,7 @@ function stepPopupSlots(
   } else if (hero.isPinned) {
     hero.isPinned = false;
     hero.phase = 'holding';
-    hero.timer = 2.6;
+    hero.timer = holdRange[0] * 0.45;
   }
 
   for (const s of slots) {
@@ -204,7 +206,8 @@ function stepPopupSlots(
           s.isPinned = false;
           s.opacity = 0;
           s.scale = 0.93;
-          s.timer = s.slot === 0 ? 3.8 + Math.random() * 1.1 : 3.4 + Math.random() * 1.5;
+          const span = Math.max(0.3, holdRange[1] - holdRange[0]);
+          s.timer = s.slot === 0 ? holdRange[0] + Math.random() * span : holdRange[0] * 0.85 + Math.random() * span;
           recentIndices.push(picked);
           if (recentIndices.length > 16) recentIndices.shift();
         } else {
@@ -406,7 +409,7 @@ export const GlobeCanvas = forwardRef<GlobeCanvasHandle, GlobeCanvasProps>(
             : [],
         });
       },
-      async recordOrbitWebm(width, height, durationMs, options, onProgress) {
+      async recordOrbitWebm(width, height, durationMs, options, onProgress, startCountryId) {
         if (typeof MediaRecorder === 'undefined') {
           return null;
         }
@@ -442,29 +445,92 @@ export const GlobeCanvas = forwardRef<GlobeCanvasHandle, GlobeCanvasProps>(
           recorder.onerror = () => resolve(null);
         });
 
-        const startCam = { ...cameraRef.current };
         const { dataset: ds, theme: th, settings: st, getWordForCountryId: gw } = stateRef.current;
         const showPopups = (st.displayMode || 'both') !== 'country';
 
-        const totalFrames = Math.max(30, Math.round((durationMs / 1000) * 30));
-        const vidSlots: PopupSlotRuntime[] = [
-          { slot: 0, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 0, isPinned: false },
-          { slot: 1, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 0.8, isPinned: false },
-          { slot: 2, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 1.5, isPinned: false },
-        ];
-        const vidRecent: number[] = [];
+        // Resolve optional marked start country (e.g. Thailand)
+        let startIdx = 0;
+        if (startCountryId) {
+          for (let i = 0; i < ds.countriesByIndex.length; i++) {
+            if (ds.countriesByIndex[i].id === startCountryId) {
+              startIdx = i + 1;
+              break;
+            }
+          }
+        }
+        const startCountry = startIdx > 0 ? ds.countriesByIndex[startIdx - 1] : null;
+        const startCam: CameraState = startCountry
+          ? {
+              yaw: startCountry.centroid[0],
+              pitch: Math.max(-55, Math.min(55, startCountry.centroid[1])),
+              zoom: Math.max(1, cameraRef.current.zoom),
+            }
+          : { ...cameraRef.current };
+
+        const midPitch = startCountry
+          ? Math.max(-22, Math.min(26, startCam.pitch * 0.45 + 10))
+          : startCam.pitch;
+
+        const fps = 30;
+        const totalFrames = Math.max(30, Math.round((durationMs / 1000) * fps));
+        const holdEndT = startIdx > 0 ? Math.min(0.22, 1600 / durationMs) : 0;
+        const vidHoldRange: [number, number] = durationMs <= 6500 ? [1.7, 2.3] : [2.1, 2.9];
+
+        const vidSlots: PopupSlotRuntime[] = startIdx > 0
+          ? [
+              {
+                slot: 0,
+                countryIndex: startIdx,
+                phase: 'holding',
+                opacity: 1,
+                scale: 1,
+                timer: 999,
+                isPinned: true,
+              },
+              { slot: 1, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 1.0, isPinned: false },
+              { slot: 2, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 1.9, isPinned: false },
+            ]
+          : [
+              { slot: 0, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 0, isPinned: false },
+              { slot: 1, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 0.8, isPinned: false },
+              { slot: 2, countryIndex: 0, phase: 'idle', opacity: 0, scale: 0.93, timer: 1.5, isPinned: false },
+            ];
+        const vidRecent: number[] = startIdx > 0 ? [startIdx] : [];
         recorder.start();
 
         for (let frame = 0; frame < totalFrames; frame++) {
           const t = frame / totalFrames;
+          // Graceful ease near start & end so the marked start country gets a clear opening spotlight
+          const easedT =
+            startIdx > 0 ? t - (Math.sin(t * Math.PI * 2) / (Math.PI * 2)) * 0.48 : t;
           const cam: CameraState = {
-            yaw: startCam.yaw + t * 360,
-            pitch: startCam.pitch,
+            yaw: startCam.yaw + easedT * 360,
+            pitch: startCam.pitch + (midPitch - startCam.pitch) * Math.sin(t * Math.PI),
             zoom: startCam.zoom,
           };
+
+          const spotlightStart = startIdx > 0 && (t < holdEndT || t > 0.9);
+          const pinnedForFrame = spotlightStart ? startIdx : 0;
+
           if (showPopups) {
-            stepPopupSlots(vidSlots, vidRecent, 1 / 30, ds, cam, false, gw, 0);
+            // Immediately release the hero pin once opening beat finishes so diverse languages appear
+            if (frame === 0 && startIdx > 0) {
+              // Keep frame 0 crisp with start country already fully visible
+            } else {
+              stepPopupSlots(
+                vidSlots,
+                vidRecent,
+                1 / fps,
+                ds,
+                cam,
+                false,
+                gw,
+                pinnedForFrame,
+                vidHoldRange,
+              );
+            }
           }
+
           renderAsciiMap(
             ctx,
             width,
@@ -475,14 +541,14 @@ export const GlobeCanvas = forwardRef<GlobeCanvasHandle, GlobeCanvasProps>(
             cam,
             gw,
             0,
-            0,
+            spotlightStart ? startIdx : 0,
             {
               ...options,
               activePopups: showPopups ? serializePopups(vidSlots) : [],
             },
           );
           onProgress(t);
-          await new Promise((r) => setTimeout(r, 1000 / 30));
+          await new Promise((r) => setTimeout(r, 1000 / fps));
         }
 
         onProgress(1);

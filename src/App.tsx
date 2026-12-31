@@ -368,6 +368,7 @@ export default function App() {
         theme={theme}
         settings={settings}
         presetLabel={presetLabel}
+        selectedCountryId={selectedCountry?.id ?? null}
         getWordForCountryId={getWordForCountryId}
       />
     </div>
