@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Crosshair, RotateCcw, Search, Shuffle, X } from 'lucide-react';
-import { PRESET_META } from '../data/countries';
+import { Crosshair, Languages, Loader2, RotateCcw, Search, Shuffle, X } from 'lucide-react';
+import { LANGUAGE_LIST, PRESET_META } from '../data/countries';
 import { THEME_LIST } from '../data/themes';
 import type {
   CountryFeatureInfo,
+  CustomTranslationPack,
   DisplayMode,
   PresetId,
   RenderSettings,
@@ -28,6 +29,11 @@ interface InspectorPanelProps {
   onResetAllWords: () => void;
   onSelectPreset: (presetId: PresetId) => void;
   onCyclePreset: () => void;
+  customTranslationPack: CustomTranslationPack | null;
+  onTranslateCustomPhrase: (
+    phrase: string,
+  ) => Promise<{ ok: boolean; count?: number; error?: string }>;
+  onClearCustomTranslation: () => void;
   selectedCountry: CountryFeatureInfo | null;
   onFocusCountry: (country: CountryFeatureInfo) => void;
   onClearSelection: () => void;
@@ -57,6 +63,9 @@ export function InspectorPanel({
   onResetAllWords,
   onSelectPreset,
   onCyclePreset,
+  customTranslationPack,
+  onTranslateCustomPhrase,
+  onClearCustomTranslation,
   selectedCountry,
   onFocusCountry,
   onClearSelection,
@@ -65,8 +74,19 @@ export function InspectorPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [countryFilter, setCountryFilter] = useState<'all' | 'featured' | 'edited'>('all');
   const [globalWordInput, setGlobalWordInput] = useState('');
+  const [translateInput, setTranslateInput] = useState(
+    () => customTranslationPack?.phrase || '',
+  );
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateStatus, setTranslateStatus] = useState<{
+    type: 'error' | 'success';
+    message: string;
+  } | null>(null);
 
   const editedCount = Object.keys(customWords).length;
+  const translatedLangCount = customTranslationPack
+    ? Object.keys(customTranslationPack.translations).length
+    : 0;
 
   const filteredCountries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -87,6 +107,26 @@ export function InspectorPanel({
     const trimmed = globalWordInput.trim();
     if (!trimmed) return;
     onApplyAllWords(trimmed);
+  };
+
+  const handleTranslateSubmit = async () => {
+    const trimmed = translateInput.trim();
+    if (!trimmed || isTranslating) return;
+    setIsTranslating(true);
+    setTranslateStatus(null);
+    const result = await onTranslateCustomPhrase(trimmed);
+    setIsTranslating(false);
+    if (result.ok) {
+      setTranslateStatus({
+        type: 'success',
+        message: `Translated into ${result.count ?? LANGUAGE_LIST.length} languages.`,
+      });
+    } else {
+      setTranslateStatus({
+        type: 'error',
+        message: result.error || 'Translation failed.',
+      });
+    }
   };
 
   return (
@@ -184,8 +224,88 @@ export function InspectorPanel({
               </section>
             )}
 
+            {/* Custom phrase translator */}
+            <section className="rounded-xl border border-white/[0.08] bg-[#0A0F18] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Languages className="h-3.5 w-3.5 text-[#E8B85C]" />
+                  <h2 className="text-xs font-semibold text-[#F2EFE9]">
+                    Translate custom phrase
+                  </h2>
+                </div>
+                {customTranslationPack && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearCustomTranslation();
+                      setTranslateStatus(null);
+                    }}
+                    className="text-[11px] font-medium text-[#E8B85C] hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#8B95A7]">
+                Enter any word or greeting to translate across all {LANGUAGE_LIST.length} map languages.
+              </p>
+
+              <div className="mt-2.5 flex flex-col gap-2">
+                <input
+                  type="text"
+                  value={translateInput}
+                  maxLength={80}
+                  onChange={(e) => {
+                    setTranslateInput(e.target.value);
+                    if (translateStatus) setTranslateStatus(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      void handleTranslateSubmit();
+                    }
+                  }}
+                  placeholder="e.g. Good Morning, Peace, Hello 2027..."
+                  className="w-full rounded-lg border border-white/10 bg-[#080B12] px-3 py-2 text-xs text-[#F5EFE2] placeholder-[#657084] focus:border-[#E8B85C] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleTranslateSubmit()}
+                  disabled={!translateInput.trim() || isTranslating}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E8B85C] px-3 py-2 text-xs font-semibold text-[#0A0E16] transition-colors hover:bg-[#F1C974] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {isTranslating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Translating {LANGUAGE_LIST.length} languages…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Languages className="h-3.5 w-3.5" />
+                      <span>Translate World</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {translateStatus?.type === 'error' && (
+                <p className="mt-2 text-[11px] leading-snug text-[#F4938E]">
+                  {translateStatus.message}
+                </p>
+              )}
+              {translateStatus?.type === 'success' && (
+                <p className="mt-2 text-[11px] leading-snug text-[#8AD3A5]">
+                  {translateStatus.message}
+                </p>
+              )}
+              {!translateStatus && customTranslationPack && (
+                <p className="mt-2 truncate text-[11px] text-[#C8B998]">
+                  Active: &ldquo;{customTranslationPack.phrase}&rdquo; ({translatedLangCount} languages)
+                </p>
+              )}
+            </section>
+
             {/* Multilingual presets */}
-            <section>
+            <section className="border-t border-white/[0.07] pt-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-[#F2EFE9]">Multilingual phrases</h2>
                 <button
@@ -203,7 +323,8 @@ export function InspectorPanel({
 
               <div className="mt-3 grid grid-cols-1 gap-1.5">
                 {PRESET_META.map((p) => {
-                  const active = settings.presetId === p.id && editedCount === 0;
+                  const active =
+                    !customTranslationPack && settings.presetId === p.id && editedCount === 0;
                   return (
                     <button
                       key={p.id}

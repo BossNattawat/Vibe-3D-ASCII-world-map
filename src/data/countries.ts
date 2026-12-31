@@ -644,6 +644,13 @@ export function getLanguageLabel(langKey: string): string {
   return LANGUAGE_PACKS[langKey]?.language || 'English';
 }
 
+export const LANGUAGE_LIST: Array<{ key: string; name: string }> = Object.entries(
+  LANGUAGE_PACKS,
+).map(([key, pack]) => ({
+  key,
+  name: pack.language,
+}));
+
 function hashString(str: string): number {
   let h = 0;
   for (let i = 0; i < str.length; i++) {

@@ -3,18 +3,100 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Meridian Glyph — ASCII World Map Generator</title>
+    <title>WorldWord Globe — Multilingual Orbiting World Map</title>
     <meta
       name="description"
-      content="Orbiting 3D ASCII world map generator with custom multilingual text inside every country, live editing, and high-resolution image export."
+      content="Create an orbiting 3D ASCII world map with multilingual text. Translate any phrase into 56 languages, edit countries, and export PNG, SVG, or video."
     />
-    <meta property="og:title" content="Meridian Glyph — ASCII World Map Generator" />
+    <meta
+      name="keywords"
+      content="worldword globe, ascii world map generator, multilingual world map, orbiting 3d globe, word map generator, custom text world map, translate phrase to all languages, interactive globe map, typography world map, happy new year 2027 world map, multilingual greeting generator, svg world map export, ascii art map maker, 56 languages map, animated globe video export"
+    />
+    <meta name="author" content="WorldWord Globe" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#080B12" />
+    <!-- seo-canonical -->
+
+    <!-- OpenGraph social card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="WorldWord Globe" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="" />
+    <meta property="og:title" content="WorldWord Globe — Multilingual Orbiting World Map" />
     <meta
       property="og:description"
-      content="Orbiting 3D ASCII world map generator with custom multilingual text inside every country, live editing, and high-resolution image export."
+      content="Create an orbiting 3D ASCII world map with multilingual text. Translate any phrase into 56 languages, edit countries, and export PNG, SVG, or video."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1376" />
+    <meta property="og:image:height" content="768" />
+    <meta
+      property="og:image:alt"
+      content="WorldWord Globe — Luminous midnight-gold 3D orbiting world map with geographic contours"
+    />
+
+    <!-- Twitter / X social card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="WorldWord Globe — Multilingual Orbiting World Map" />
+    <meta
+      name="twitter:description"
+      content="Create an orbiting 3D ASCII world map with multilingual text. Translate any phrase into 56 languages, edit countries, and export PNG, SVG, or video."
+    />
+    <meta name="twitter:image" content="/og-image.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="WorldWord Globe — Luminous midnight-gold 3D orbiting world map with geographic contours"
+    />
+
+    <!-- Dynamic canonical & absolute social URLs for SPA hosts -->
+    <script>
+      (function () {
+        var pageUrl = window.location.origin + window.location.pathname;
+        var imageUrl = window.location.origin + '/og-image.jpg';
+        var canonical = document.querySelector('link[rel="canonical"]');
+        if (!canonical) {
+          canonical = document.createElement('link');
+          canonical.setAttribute('rel', 'canonical');
+          document.head.appendChild(canonical);
+        }
+        canonical.setAttribute('href', pageUrl);
+        var ogUrl = document.querySelector('meta[property="og:url"]');
+        if (ogUrl) ogUrl.setAttribute('content', pageUrl);
+        var ogImg = document.querySelector('meta[property="og:image"]');
+        if (ogImg) ogImg.setAttribute('content', imageUrl);
+        var twImg = document.querySelector('meta[name="twitter:image"]');
+        if (twImg) twImg.setAttribute('content', imageUrl);
+      })();
+    </script>
+
+    <!-- Schema.org structured data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "WorldWord Globe",
+        "alternateName": ["WorldWord", "Multilingual ASCII World Map Generator"],
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "All",
+        "browserRequirements": "Requires JavaScript and HTML5 Canvas",
+        "description": "Create an orbiting 3D ASCII world map with multilingual text. Translate any custom phrase into 56 world languages, edit individual countries, switch between pop-ups and country typography, and export high-resolution PNG, SVG, or orbiting WebM video.",
+        "keywords": "ASCII world map generator, multilingual globe, orbiting 3D world map, translate phrase to 56 languages, custom text world map, typography globe, export PNG SVG video",
+        "featureList": [
+          "Orbiting 3D globe and flat world map projections",
+          "Custom phrase translation across 56 languages with native and romanized scripts",
+          "Editable text inside every country",
+          "Pop-ups, Country Text, and combined display modes",
+          "High-resolution PNG, vector SVG, and orbiting WebM video export with selectable start country"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,6 +106,16 @@
   </head>
   <body class="bg-[#080B12] text-[#F2EFE9] antialiased selection:bg-[#E8B85C]/30 selection:text-[#F8F6F1]">
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>WorldWord Globe — Multilingual Orbiting World Map</h1>
+        <p>
+          Create an orbiting 3D ASCII world map filled with authentic multilingual greetings and custom phrases.
+          Translate any word or phrase into 56 world languages, edit individual countries, choose pop-up callouts
+          or country typography, and export high-resolution PNG, SVG, or animated orbiting video.
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

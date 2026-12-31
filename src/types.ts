@@ -57,6 +57,11 @@ export interface LocalizedText {
   romanized: string;
 }
 
+export interface CustomTranslationPack {
+  phrase: string;
+  translations: Record<string, LocalizedText>;
+}
+
 export interface LanguagePack {
   language: string;
   newYear2027: LocalizedText;

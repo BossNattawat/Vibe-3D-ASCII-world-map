@@ -8,10 +8,15 @@ import { Download, SlidersHorizontal } from 'lucide-react';
 import { ExportModal } from './components/ExportModal';
 import { GlobeCanvas, type GlobeCanvasHandle } from './components/GlobeCanvas';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
-import { getCountryDefaultWord, getCountryMeta, PRESET_META } from './data/countries';
+import { getCountryDefaultWord, getCountryMeta, LANGUAGE_LIST, PRESET_META } from './data/countries';
 import { THEMES } from './data/themes';
 import { getWorldDataset } from './engine/worldData';
-import type { CountryFeatureInfo, PresetId, RenderSettings } from './types';
+import type {
+  CountryFeatureInfo,
+  CustomTranslationPack,
+  PresetId,
+  RenderSettings,
+} from './types';
 
 const STORAGE_KEY = 'meridian_glyph_state_v4';
 
@@ -41,6 +46,7 @@ const DEFAULT_SETTINGS: RenderSettings = {
 function loadPersistedState(): {
   settings: RenderSettings;
   customWords: Record<string, string>;
+  customTranslationPack: CustomTranslationPack | null;
 } {
   try {
     const v4 = localStorage.getItem(STORAGE_KEY);
@@ -48,7 +54,15 @@ function loadPersistedState(): {
       const parsed = JSON.parse(v4) as {
         settings?: Partial<RenderSettings>;
         customWords?: Record<string, string>;
+        customTranslationPack?: CustomTranslationPack | null;
       };
+      const pack =
+        parsed.customTranslationPack &&
+        typeof parsed.customTranslationPack.phrase === 'string' &&
+        parsed.customTranslationPack.translations &&
+        typeof parsed.customTranslationPack.translations === 'object'
+          ? parsed.customTranslationPack
+          : null;
       return {
         settings: {
           ...DEFAULT_SETTINGS,
@@ -59,6 +73,7 @@ function loadPersistedState(): {
             : (parsed.settings?.layoutMode ?? 'fitted'),
         },
         customWords: parsed.customWords || {},
+        customTranslationPack: pack,
       };
     }
 
@@ -80,11 +95,12 @@ function loadPersistedState(): {
           density: 0.8,
         },
         customWords: parsed.customWords || {},
+        customTranslationPack: null,
       };
     }
-    return { settings: DEFAULT_SETTINGS, customWords: {} };
+    return { settings: DEFAULT_SETTINGS, customWords: {}, customTranslationPack: null };
   } catch {
-    return { settings: DEFAULT_SETTINGS, customWords: {} };
+    return { settings: DEFAULT_SETTINGS, customWords: {}, customTranslationPack: null };
   }
 }
 
@@ -100,6 +116,8 @@ export default function App() {
     return reduced ? { ...initial.settings, autoOrbit: false } : initial.settings;
   });
   const [customWords, setCustomWords] = useState<Record<string, string>>(initial.customWords);
+  const [customTranslationPack, setCustomTranslationPack] =
+    useState<CustomTranslationPack | null>(initial.customTranslationPack);
   const [activeTab, setActiveTab] = useState<InspectorTab>('words');
   const [selectedCountry, setSelectedCountry] = useState<CountryFeatureInfo | null>(null);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -108,15 +126,20 @@ export default function App() {
   // Persist settings & edits to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings, customWords }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ settings, customWords, customTranslationPack }),
+      );
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, customWords]);
+  }, [settings, customWords, customTranslationPack]);
 
   const theme = THEMES[settings.themeId] || THEMES.midnightGold;
   const presetLabel =
-    PRESET_META.find((p) => p.id === settings.presetId)?.label || 'Happy New Year 2027';
+    customTranslationPack?.phrase ||
+    PRESET_META.find((p) => p.id === settings.presetId)?.label ||
+    'Happy New Year 2027';
 
   const getWordForCountryId = useCallback(
     (id: string): string => {
@@ -125,9 +148,23 @@ export default function App() {
       }
       const info = dataset.countriesById[id];
       const meta = getCountryMeta(id, info?.name);
+      if (customTranslationPack) {
+        const entry =
+          customTranslationPack.translations[meta.langKey] ||
+          customTranslationPack.translations.en;
+        if (entry) {
+          return settings.scriptMode === 'native' ? entry.native : entry.romanized;
+        }
+      }
       return getCountryDefaultWord(meta, settings.presetId, settings.scriptMode);
     },
-    [customWords, dataset.countriesById, settings.presetId, settings.scriptMode],
+    [
+      customWords,
+      customTranslationPack,
+      dataset.countriesById,
+      settings.presetId,
+      settings.scriptMode,
+    ],
   );
 
   const getWordForCountry = useCallback(
@@ -168,6 +205,7 @@ export default function App() {
 
   const handleSelectPreset = useCallback((presetId: PresetId) => {
     setSettings((prev) => ({ ...prev, presetId }));
+    setCustomTranslationPack(null);
     setCustomWords({});
   }, []);
 
@@ -175,8 +213,61 @@ export default function App() {
     const idx = PRESET_META.findIndex((p) => p.id === settings.presetId);
     const next = PRESET_META[(idx + 1) % PRESET_META.length];
     setSettings((prev) => ({ ...prev, presetId: next.id }));
+    setCustomTranslationPack(null);
     setCustomWords({});
   }, [settings.presetId]);
+
+  const handleTranslateCustomPhrase = useCallback(
+    async (
+      phrase: string,
+    ): Promise<{ ok: boolean; count?: number; error?: string }> => {
+      const trimmed = phrase.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Please enter a word or phrase first.' };
+      }
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phrase: trimmed,
+            languages: LANGUAGE_LIST,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          phrase?: string;
+          count?: number;
+          translations?: Record<string, { native: string; romanized: string }>;
+          error?: string;
+        };
+        if (!res.ok || !data.translations) {
+          return {
+            ok: false,
+            error: data.error || 'Could not translate phrase. Please try again.',
+          };
+        }
+        setCustomTranslationPack({
+          phrase: data.phrase || trimmed,
+          translations: data.translations,
+        });
+        setCustomWords({});
+        return {
+          ok: true,
+          count: data.count ?? Object.keys(data.translations).length,
+        };
+      } catch {
+        return {
+          ok: false,
+          error: 'Could not reach the translation server. Please try again.',
+        };
+      }
+    },
+    [],
+  );
+
+  const handleClearCustomTranslation = useCallback(() => {
+    setCustomTranslationPack(null);
+  }, []);
 
   const handleSelectCountryFromCanvas = useCallback((country: CountryFeatureInfo | null) => {
     setSelectedCountry(country);
@@ -214,12 +305,15 @@ export default function App() {
             className="text-lg font-semibold tracking-tight text-[#F5EFE2] whitespace-nowrap shrink-0"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            Meridian Glyph
+            WorldWord Globe
           </a>
         </div>
 
         {/* Zone 2: Clean single-line text navigation links */}
-        <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
+        <h1 className="sr-only">
+          WorldWord Globe — Multilingual Orbiting 3D ASCII World Map Generator
+        </h1>
+        <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium md:flex">
           <button
             type="button"
             onClick={() => handleUpdateSettings({ projection: 'globe' })}
@@ -297,6 +391,9 @@ export default function App() {
             onResetAllWords={handleResetAllWords}
             onSelectPreset={handleSelectPreset}
             onCyclePreset={handleCyclePreset}
+            customTranslationPack={customTranslationPack}
+            onTranslateCustomPhrase={handleTranslateCustomPhrase}
+            onClearCustomTranslation={handleClearCustomTranslation}
             selectedCountry={selectedCountry}
             onFocusCountry={handleFocusCountry}
             onClearSelection={() => setSelectedCountry(null)}
@@ -321,6 +418,9 @@ export default function App() {
                 onResetAllWords={handleResetAllWords}
                 onSelectPreset={handleSelectPreset}
                 onCyclePreset={handleCyclePreset}
+                customTranslationPack={customTranslationPack}
+                onTranslateCustomPhrase={handleTranslateCustomPhrase}
+                onClearCustomTranslation={handleClearCustomTranslation}
                 selectedCountry={selectedCountry}
                 onFocusCountry={(c) => {
                   handleFocusCountry(c);

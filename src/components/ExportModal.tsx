@@ -194,10 +194,10 @@ export function ExportModal({
 
   if (!isOpen) return null;
 
-  const slug = (options.captionTitle || 'meridian-glyph')
+  const slug = (options.captionTitle || 'worldword-globe')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'meridian-glyph';
+    .replace(/^-|-$/g, '') || 'worldword-globe';
 
   const handleExport = async () => {
     const handle = globeRef.current;

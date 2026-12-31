@@ -1,6 +1,6 @@
 {
-  "name": "Meridian Glyph",
-  "description": "Orbiting 3D ASCII world map generator with custom multilingual text inside every country, live editing, and high-resolution image export.",
+  "name": "WorldWord Globe",
+  "description": "Translate any custom phrase across 56 world languages and explore it on an orbiting 3D ASCII world map with image and video export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
